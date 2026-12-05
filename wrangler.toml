@@ -8,7 +8,7 @@ database_name = "bukcheongna-customer-db"
 database_id = "6aca7ec0-22ce-4b75-a926-d74a8aca5530"
 
 [vars]
-COLLECTION_ENABLED = "false"
+COLLECTION_ENABLED = "true"
 RETENTION_DAYS = "90"
 CONSULTATION_CONTROLLER_CONFIRMED = "true"
-PRIVACY_NOTICE = "상담 신청정보의 저장을 Cloudflare, Inc.에 위탁합니다. 전용 D1 저장소는 미국 관할로 생성되었으며 신청 시 암호화된 통신으로 전송·보관됩니다. 온라인 접수 개시 전 국외이전 안내 및 동의 내용을 확인합니다. 문의: faa665@naver.com / 1688-2357."
+PRIVACY_NOTICE = "상담 신청정보의 저장을 Cloudflare, Inc.에 위탁합니다. 전용 D1 저장소는 미국 관할로 생성되었으며 신청 시 암호화된 통신으로 전송·보관됩니다. 상담 목적의 보관기간은 최대 3개월이며, 온라인 신청 시 국외이전 안내에 별도로 동의합니다. 문의: faa665@naver.com / 1688-2357."
