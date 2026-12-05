@@ -1,0 +1,122 @@
+[
+  {
+    "name": "exterior",
+    "source": "catalog PDF p3",
+    "image_xref": 59,
+    "width": 2641,
+    "height": 3492,
+    "kind": "CG/plan"
+  },
+  {
+    "name": "aerial",
+    "source": "catalog PDF p2",
+    "image_xref": 47,
+    "width": 2313,
+    "height": 1998,
+    "kind": "CG/plan"
+  },
+  {
+    "name": "garden",
+    "source": "catalog PDF p3",
+    "image_xref": 63,
+    "width": 2007,
+    "height": 1174,
+    "kind": "CG/plan"
+  },
+  {
+    "name": "playground",
+    "source": "catalog PDF p3",
+    "image_xref": 61,
+    "width": 991,
+    "height": 499,
+    "kind": "CG/plan"
+  },
+  {
+    "name": "entrance",
+    "source": "catalog PDF p3",
+    "image_xref": 65,
+    "width": 989,
+    "height": 499,
+    "kind": "CG/plan"
+  },
+  {
+    "name": "living",
+    "source": "catalog PDF p6",
+    "image_xref": 497,
+    "width": 2304,
+    "height": 1183,
+    "kind": "model-home"
+  },
+  {
+    "name": "bedroom",
+    "source": "catalog PDF p6",
+    "image_xref": 511,
+    "width": 2308,
+    "height": 1183,
+    "kind": "model-home"
+  },
+  {
+    "name": "kitchen",
+    "source": "catalog PDF p7",
+    "image_xref": 523,
+    "width": 966,
+    "height": 960,
+    "kind": "model-home"
+  },
+  {
+    "name": "bathroom",
+    "source": "catalog PDF p7",
+    "image_xref": 561,
+    "width": 966,
+    "height": 963,
+    "kind": "model-home"
+  },
+  {
+    "name": "community",
+    "source": "catalog PDF p4",
+    "image_xref": 76,
+    "width": 1232,
+    "height": 515,
+    "kind": "CG/plan"
+  },
+  {
+    "name": "lounge",
+    "source": "catalog PDF p4",
+    "image_xref": 72,
+    "width": 591,
+    "height": 562,
+    "kind": "CG/plan"
+  },
+  {
+    "name": "siteplan",
+    "source": "catalog PDF p4",
+    "image_xref": 70,
+    "width": 1211,
+    "height": 714,
+    "kind": "CG/plan"
+  },
+  {
+    "name": "plan-83a1",
+    "source": "catalog PDF p7",
+    "image_xref": 529,
+    "width": 810,
+    "height": 564,
+    "kind": "CG/plan"
+  },
+  {
+    "name": "plan-83a2",
+    "source": "catalog PDF p8",
+    "image_xref": 575,
+    "width": 810,
+    "height": 565,
+    "kind": "CG/plan"
+  },
+  {
+    "name": "plan-83b",
+    "source": "catalog PDF p8",
+    "image_xref": 585,
+    "width": 810,
+    "height": 593,
+    "kind": "CG/plan"
+  }
+]

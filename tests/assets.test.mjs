@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync,existsSync,readdirSync} from 'node:fs';
+test('all declared local images exist and only the approved phone number is linked',()=>{const html=readFileSync('public/index.html','utf8');for(const path of html.matchAll(/(?:src|data-zoom)="(\/assets\/[^\"]+)"/g))assert(existsSync('public'+path[1]),path[1]);for(const phone of html.matchAll(/href="(tel:[^\"]+)"/g))assert.equal(phone[1],'tel:16882357');assert(!/<video|\.mp4|\.pdf|1855.?1522|1533.?8380|동문건설/.test(html))});
