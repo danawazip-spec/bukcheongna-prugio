@@ -3,7 +3,7 @@ export function json(data,status=200,extra={}){return new Response(JSON.stringif
 export function ready(env){return Boolean(env.DB&&env.DATA_KEY&&env.HMAC_KEY&&env.ADMIN_PASSWORD_HASH&&env.SESSION_KEY&&env.COLLECTION_ENABLED==='true'&&['30','90'].includes(env.RETENTION_DAYS)&&env.PRIVACY_NOTICE&&env.CONSULTATION_CONTROLLER_CONFIRMED==='true')}
 export function sameOrigin(request){return request.headers.get('Origin')===new URL(request.url).origin}
 export async function body(request){if(Number(request.headers.get('Content-Length')||0)>8192)throw Error('TOO_LARGE');const raw=await request.text();if(raw.length>8192)throw Error('TOO_LARGE');return JSON.parse(raw)}
-export function validateLead(data){if(!data||typeof data!=='object')return null;const name=String(data.name||'').trim(),phone=String(data.phone||'').replace(/\D/g,'');if(name.length<1||name.length>30||/[<>\x00-\x1f]/.test(name)||!/^01[016789]\d{7,8}$/.test(phone)||!['sale','lease'].includes(data.inquiry)||!['visit','interest'].includes(data.requestKind)||data.consent!==true||data.consentVersion!==CONSENT_VERSION||data.website)return null;const attribution={};const source=data.attribution&&typeof data.attribution==='object'?data.attribution:{};for(const key of ['utm_source','utm_medium','utm_campaign','utm_content','utm_term','n_campaign','n_ad_group','n_keyword','n_keyword_id','n_media','n_ad'])if(typeof source[key]==='string'&&source[key].length<=200)attribution[key]=source[key];if(typeof source.firstVisitAt==='string'&&Number.isFinite(Date.parse(source.firstVisitAt)))attribution.firstVisitAt=source.firstVisitAt;return {name,phone,inquiry:data.inquiry,requestKind:data.requestKind,consentVersion:CONSENT_VERSION,attribution}}
+export function validateLead(data){if(!data||typeof data!=='object')return null;const name=String(data.name||'').trim(),phone=String(data.phone||'').replace(/\D/g,'');if(name.length<1||name.length>30||/[<>\x00-\x1f]/.test(name)||!/^01[016789]\d{7,8}$/.test(phone)||!['sale','lease'].includes(data.inquiry)||!['visit','interest'].includes(data.requestKind)||data.consent!==true||data.transferConsent!==true||data.consentVersion!==CONSENT_VERSION||data.website)return null;const attribution={};const source=data.attribution&&typeof data.attribution==='object'?data.attribution:{};for(const key of ['utm_source','utm_medium','utm_campaign','utm_content','utm_term','n_campaign','n_ad_group','n_keyword','n_keyword_id','n_media','n_ad'])if(typeof source[key]==='string'&&source[key].length<=200)attribution[key]=source[key];if(typeof source.firstVisitAt==='string'&&Number.isFinite(Date.parse(source.firstVisitAt)))attribution.firstVisitAt=source.firstVisitAt;return {name,phone,inquiry:data.inquiry,requestKind:data.requestKind,consentVersion:CONSENT_VERSION,transferConsent:true,attribution}}
 const enc=new TextEncoder();
 const b64=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 const unb64=text=>Uint8Array.from(atob(text.replaceAll('-','+').replaceAll('_','/')),x=>x.charCodeAt(0));
@@ -15,3 +15,28 @@ export async function passwordHash(password,salt){const k=await crypto.subtle.im
 export async function rateLimit(db,key,limit=8){const row=await db.prepare('INSERT INTO rate_limits (id,count,expires_at) VALUES (?,1,?) ON CONFLICT(id) DO UPDATE SET count=count+1 RETURNING count').bind(key,Date.now()+900000).first();return row.count<=limit}
 export async function cleanup(db){const now=Date.now();await db.batch([db.prepare('DELETE FROM leads WHERE expires_at <= ?').bind(now),db.prepare('DELETE FROM events WHERE expires_at <= ?').bind(now),db.prepare('DELETE FROM rate_limits WHERE expires_at <= ?').bind(now)])}
 export async function authenticated(request,env){try{if(!env.SESSION_KEY)return false;const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('__Host-cm_session='))?.split('=')[1];if(!token)return false;const [expiry,nonce,sig]=token.split('.');return Number(expiry)>Date.now()&&Number(expiry)<Date.now()+86400000&&equal(sig,await hmac(expiry+'.'+nonce,env.SESSION_KEY))}catch{return false}}
+
+// A single administrator secret is supplied through Cloudflare's encrypted Secret field.
+// Runtime keys are randomly generated, wrapped with PBKDF2 + AES-GCM, and kept private.
+let runtimeCache;
+export async function resolveEnv(env){
+ if(env.DATA_KEY&&env.HMAC_KEY&&env.SESSION_KEY&&env.ADMIN_PASSWORD_HASH)return env;
+ if(!env.DB||typeof env.ADMIN_PASSWORD!=='string'||env.ADMIN_PASSWORD.length<16)return env;
+ if(runtimeCache?.database===env.DB&&runtimeCache.password===env.ADMIN_PASSWORD)return {...env,...runtimeCache.keys};
+ await env.DB.prepare('CREATE TABLE IF NOT EXISTS app_config(id TEXT PRIMARY KEY,salt TEXT NOT NULL,payload TEXT NOT NULL)').run();
+ let row=await env.DB.prepare("SELECT salt,payload FROM app_config WHERE id='runtime-v1'").first();
+ let salt=row?.salt||b64(crypto.getRandomValues(new Uint8Array(24)));
+ let derived=await passwordHash(env.ADMIN_PASSWORD,salt);
+ let root=[...unb64(derived)].map(x=>x.toString(16).padStart(2,'0')).join('');
+ if(!row){
+  const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
+  const keys={DATA_KEY:[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join(''),HMAC_KEY:random(),SESSION_KEY:random(),ADMIN_PASSWORD_HASH:salt+':'+derived};
+  const payload=await encrypt(keys,root);
+  await env.DB.prepare("INSERT OR IGNORE INTO app_config(id,salt,payload) VALUES('runtime-v1',?,?)").bind(salt,payload).run();
+  row=await env.DB.prepare("SELECT salt,payload FROM app_config WHERE id='runtime-v1'").first();
+  if(row.salt!==salt){salt=row.salt;derived=await passwordHash(env.ADMIN_PASSWORD,salt);root=[...unb64(derived)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+ }
+ const keys=await decrypt(row.payload,root);
+ runtimeCache={database:env.DB,password:env.ADMIN_PASSWORD,keys};
+ return {...env,...keys};
+}

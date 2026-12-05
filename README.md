@@ -23,16 +23,14 @@ Cloudflare Pages 설정: production `main`, build `npm run build`, output `dist`
 
 전용 Cloudflare D1을 `DB`로 바인딩하고 `schema.sql`을 실행합니다. 고객명·전화·유입정보는 암호화된 payload로 저장하며, 관리자 API는 로그인 세션이 있어야 조회할 수 있습니다.
 
-다음 환경변수가 모두 설정되어야 온라인 접수가 열립니다. 값은 공개 소스에 기록하지 않습니다.
+관리자 비밀번호는 Cloudflare의 암호화된 Secret `ADMIN_PASSWORD`에 사용자가 직접 16자 이상으로 설정합니다. 최초 실행 시 서버가 무작위 암호화·서명 키를 생성하고, 비밀번호에서 유도한 키로 감싼 설정만 D1에 저장합니다. 비밀번호·암호화 키는 공개 코드나 브라우저에 전달하지 않습니다.
 
-- `DATA_KEY`: AES-256용 64자리 hex, Secret
-- `HMAC_KEY`: 충분히 긴 무작위 키, Secret
-- `SESSION_KEY`: 충분히 긴 무작위 키, Secret
-- `ADMIN_PASSWORD_HASH`: PBKDF2-SHA256 100000회, `salt:base64url(hash)`, Secret
-- `RETENTION_DAYS`: `90`
-- `PRIVACY_NOTICE`: 확인된 수탁자·처리국가·처리방식·보유기간 안내
-- `CONSULTATION_CONTROLLER_CONFIRMED`: `true` (개인정보처리자 확인 후)
+- `RETENTION_DAYS`: `90` (3개월과 90일 중 짧은 기간 적용)
+- `PRIVACY_NOTICE`: 확인된 수탁자·처리국가·처리방식 안내
+- `CONSULTATION_CONTROLLER_CONFIRMED`: `true`
 - `COLLECTION_ENABLED`: `true` (실환경 검수 완료 후에만)
+
+주의: `ADMIN_PASSWORD`는 저장된 고객정보의 키를 보호하므로 단순 교체하면 기존 데이터를 읽을 수 없습니다. 변경 시 기존 비밀번호로 키를 복호화한 뒤 새 비밀번호로 재암호화하는 별도 보안 이관이 필요합니다. 비밀번호는 안전하게 보관하고 임의로 덮어쓰지 않습니다. 기존의 별도 DATA_KEY/HMAC_KEY/SESSION_KEY/ADMIN_PASSWORD_HASH Secret 방식도 지원합니다.
 
 설정 미완료 시 신청 버튼은 비활성화되고 실제 저장이 일어나지 않습니다. 저장 실패 시 성공 화면을 보여주지 않습니다. 방문예약 접수는 방문시간 확정이 아닙니다.
 
