@@ -5,3 +5,5 @@ dist/
 .env*
 !.env.example
 .openai/
+public/qa.html
+scripts/extract-assets.py

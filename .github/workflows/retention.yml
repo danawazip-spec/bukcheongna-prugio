@@ -1,0 +1,12 @@
+name: Retention cleanup
+on:
+  schedule:
+    - cron: '17 19 * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete only expired customer records
+        run: curl --fail --silent --show-error --request POST https://bukcheongna-prugio.pages.dev/api/maintenance
