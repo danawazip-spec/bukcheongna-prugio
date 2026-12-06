@@ -35,7 +35,7 @@ function doPost(e){
   lock.waitLock(25000);
   var sheet=sheet_(p),rows=sheet.getLastRow(),existing=rows>1?sheet.getRange(2,1,rows-1,1).createTextFinder(lead.id).matchEntireCell(true).findNext():null;
   if(existing)return json_({saved:true,id:lead.id,duplicate:true,notification:sheet.getRange(existing.getRow(),10).getDisplayValue()});
-  var row=[lead.id,new Date(lead.createdAt).toISOString(),new Date(lead.expiresAt).toISOString(),'북청라 푸르지오 트레시엘',safe_(lead.name),safe_(lead.phone),lead.inquiry==='sale'?'분양':'전세',lead.requestKind==='visit'?'방문예약':'관심등록',safe_(JSON.stringify(lead.attribution||{})),'미요청','',''];
+  var row=[lead.id,new Date(lead.createdAt).toISOString(),new Date(lead.expiresAt).toISOString(),'북청라 푸르지오 트레시엘',safe_(lead.name),lead.phone.replace(/^(01[016789])(\d{3,4})(\d{4})$/,'$1-$2-$3'),lead.inquiry==='sale'?'분양':'전세',lead.requestKind==='visit'?'방문예약':'관심등록',safe_(JSON.stringify(lead.attribution||{})),'미요청','',''];
   sheet.appendRow(row);SpreadsheetApp.flush();var rowIndex=sheet.getLastRow();
   if(p.ADMIN_ALERT_ENABLED!=='true')return json_({saved:true,id:lead.id,notification:'미요청'});
   var result=sendAdmin_(p,lead,sheet,rowIndex);
