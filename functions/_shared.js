@@ -1,4 +1,4 @@
-export const CONSENT_VERSION='2026-12-06-v2';
+export const CONSENT_VERSION='2026-12-06-v3';
 export function json(data,status=200,extra={}){return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra}})}
 export function ready(env){return Boolean(env.DB&&env.DATA_KEY&&env.HMAC_KEY&&env.ADMIN_PASSWORD_HASH&&env.SESSION_KEY&&env.COLLECTION_ENABLED==='true'&&['30','90'].includes(env.RETENTION_DAYS)&&env.PRIVACY_NOTICE&&env.CONSULTATION_CONTROLLER_CONFIRMED==='true')}
 export function sameOrigin(request){return request.headers.get('Origin')===new URL(request.url).origin}
