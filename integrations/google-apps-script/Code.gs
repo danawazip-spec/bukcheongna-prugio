@@ -43,7 +43,7 @@ function doPost(e){
  finally{if(lock.hasLock())lock.releaseLock()}
 }
 function sendAdmin_(p,lead,sheet,rowIndex){
- var required=['SOLAPI_API_KEY','SOLAPI_API_SECRET','SOLAPI_KAKAO_PFID','SOLAPI_ADMIN_TEMPLATE_ID','ALERT_PHONE','ADMIN_TEMPLATE_VARIABLES'];
+ var required=['SOLAPI_OAUTH_CLIENT_ID','SOLAPI_KAKAO_PFID','SOLAPI_ADMIN_TEMPLATE_ID','ALERT_PHONE','ADMIN_TEMPLATE_VARIABLES'];
  if(required.some(function(k){return !p[k]})||!/^01[016789]\d{7,8}$/.test(p.ALERT_PHONE)){
   sheet.getRange(rowIndex,10).setValue('설정필요');return '설정필요';
  }
@@ -51,17 +51,22 @@ function sendAdmin_(p,lead,sheet,rowIndex){
  var selected;try{selected=JSON.parse(p.ADMIN_TEMPLATE_VARIABLES)}catch{return '설정필요'}
  if(!Array.isArray(selected)||selected.length===0||selected.some(function(k){return !Object.prototype.hasOwnProperty.call(available,k)}))return '설정필요';
  selected.forEach(function(k){variables[k]=available[k]});
- var now=new Date().toISOString(),salt=Utilities.getUuid().replace(/-/g,'');
- var signature=Utilities.computeHmacSha256Signature(now+salt,p.SOLAPI_API_SECRET).map(function(b){return ('0'+(b&255).toString(16)).slice(-2)}).join('');
+ var service=getSolapiService_();if(!service.hasAccess()){sheet.getRange(rowIndex,10).setValue('재승인필요');return '재승인필요'}
  // API acceptance is not a delivery receipt. Never automatically resend ambiguous requests.
  sheet.getRange(rowIndex,10).setValue('요청중');SpreadsheetApp.flush();
  try{
-  var response=UrlFetchApp.fetch('https://api.solapi.com/messages/v4/send-many/detail',{method:'post',contentType:'application/json',headers:{Authorization:'HMAC-SHA256 apiKey='+p.SOLAPI_API_KEY+', date='+now+', salt='+salt+', signature='+signature},payload:JSON.stringify({messages:[{to:p.ALERT_PHONE,kakaoOptions:{pfId:p.SOLAPI_KAKAO_PFID,templateId:p.SOLAPI_ADMIN_TEMPLATE_ID,variables:variables,disableSms:true},customFields:{leadId:lead.id}}],allowDuplicates:false}),muteHttpExceptions:true});
+  var response=UrlFetchApp.fetch('https://api.solapi.com/messages/v4/send-many/detail',{method:'post',contentType:'application/json',headers:{Authorization:'Bearer '+service.getAccessToken()},payload:JSON.stringify({messages:[{to:p.ALERT_PHONE,kakaoOptions:{pfId:p.SOLAPI_KAKAO_PFID,templateId:p.SOLAPI_ADMIN_TEMPLATE_ID,variables:variables,disableSms:true},customFields:{leadId:lead.id}}],allowDuplicates:false}),muteHttpExceptions:true});
   var status=response.getResponseCode(),body=JSON.parse(response.getContentText()),groupId=body.groupInfo&&body.groupInfo.groupId;
   var state=status>=200&&status<300&&groupId&&!(body.failedMessageList&&body.failedMessageList.length)?'발송접수':'발송실패';
   sheet.getRange(rowIndex,10,1,3).setValues([[state,groupId||'',new Date().toISOString()]]);return state;
  }catch{sheet.getRange(rowIndex,10).setValue('결과확인필요');return '결과확인필요'}
 }
+function authorizeSolapi(){var service=getSolapiService_();if(service.hasAccess()){console.log('솔라피 승인 완료');return}console.log(service.getAuthorizationUrl())}
+function getSolapiService_(){
+ var clientId=props_().SOLAPI_OAUTH_CLIENT_ID;if(!clientId)throw Error('OAUTH_CLIENT_ID_REQUIRED');
+ return OAuth2.createService('bukcheongna-solapi').setAuthorizationBaseUrl('https://api.solapi.com/oauth2/v1/authorize').setTokenUrl('https://api.solapi.com/oauth2/v1/access_token').setClientId(clientId).setTokenPayloadHandler(function(payload){delete payload.client_secret;return payload}).generateCodeVerifier().setScope('personal').setCallbackFunction('authCallback').setPropertyStore(PropertiesService.getUserProperties()).setLock(LockService.getUserLock());
+}
+function authCallback(request){var ok=getSolapiService_().handleCallback(request);return HtmlService.createHtmlOutput(ok?'북청라 솔라피 연동 승인을 완료했습니다. 이 창을 닫아 주세요.':'승인을 완료하지 못했습니다.')}
 function purgeExpired(){
  var lock=LockService.getScriptLock();lock.waitLock(25000);
  try{var sheet=sheet_(props_()),last=sheet.getLastRow();if(last<2)return;var expiry=sheet.getRange(2,3,last-1,1).getDisplayValues();for(var i=expiry.length-1;i>=0;i--){var time=Date.parse(expiry[i][0]);if(Number.isFinite(time)&&time<=Date.now())sheet.deleteRow(i+2)}}finally{lock.releaseLock()}
