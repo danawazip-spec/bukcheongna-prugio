@@ -1,4 +1,4 @@
-export const CONSENT_VERSION='2026-12-05-v1';
+export const CONSENT_VERSION='2026-12-06-v2';
 export function json(data,status=200,extra={}){return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra}})}
 export function ready(env){return Boolean(env.DB&&env.DATA_KEY&&env.HMAC_KEY&&env.ADMIN_PASSWORD_HASH&&env.SESSION_KEY&&env.COLLECTION_ENABLED==='true'&&['30','90'].includes(env.RETENTION_DAYS)&&env.PRIVACY_NOTICE&&env.CONSULTATION_CONTROLLER_CONFIRMED==='true')}
 export function sameOrigin(request){return request.headers.get('Origin')===new URL(request.url).origin}
@@ -13,7 +13,7 @@ export async function decrypt(value,key){const [iv,data]=value.split('.');const 
 export function equal(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0}
 export async function passwordHash(password,salt){const k=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);return b64(await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode(salt),iterations:100000,hash:'SHA-256'},k,256))}
 export async function rateLimit(db,key,limit=8){const row=await db.prepare('INSERT INTO rate_limits (id,count,expires_at) VALUES (?,1,?) ON CONFLICT(id) DO UPDATE SET count=count+1 RETURNING count').bind(key,Date.now()+900000).first();return row.count<=limit}
-export async function cleanup(db){const now=Date.now();await db.batch([db.prepare('DELETE FROM leads WHERE expires_at <= ?').bind(now),db.prepare('DELETE FROM events WHERE expires_at <= ?').bind(now),db.prepare('DELETE FROM rate_limits WHERE expires_at <= ?').bind(now)])}
+export async function cleanup(db){const now=Date.now();await ensureOutbox(db);await db.batch([db.prepare('DELETE FROM delivery_outbox WHERE lead_id IN (SELECT id FROM leads WHERE expires_at <= ?)').bind(now),db.prepare('DELETE FROM leads WHERE expires_at <= ?').bind(now),db.prepare('DELETE FROM events WHERE expires_at <= ?').bind(now),db.prepare('DELETE FROM rate_limits WHERE expires_at <= ?').bind(now)])}
 export async function authenticated(request,env){try{if(!env.SESSION_KEY)return false;const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('__Host-cm_session='))?.split('=')[1];if(!token)return false;const [expiry,nonce,sig]=token.split('.');return Number(expiry)>Date.now()&&Number(expiry)<Date.now()+86400000&&equal(sig,await hmac(expiry+'.'+nonce,env.SESSION_KEY))}catch{return false}}
 
 // A single administrator secret is supplied through Cloudflare's encrypted Secret field.
@@ -40,3 +40,8 @@ export async function resolveEnv(env){
  runtimeCache={database:env.DB,password:env.ADMIN_PASSWORD,keys};
  return {...env,...keys};
 }
+
+export async function ensureOutbox(db){
+ await db.prepare('CREATE TABLE IF NOT EXISTS delivery_outbox(lead_id TEXT PRIMARY KEY,state TEXT NOT NULL DEFAULT \'pending\',attempts INTEGER NOT NULL DEFAULT 0,next_attempt INTEGER NOT NULL,notification TEXT,updated_at INTEGER NOT NULL)').run();
+}
+

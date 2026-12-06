@@ -13,3 +13,28 @@ test('admin rejects anonymous users; login cookie is secure and grants authentic
 test('unknown search keywords are absent rather than invented',async()=>{const env=await setup();await submit({request:req('/api/leads',{...payload,attribution:{}}),env});const row=env.DB.sql.prepare('SELECT payload FROM leads').get();assert.deepEqual((await decrypt(row.payload,env.DATA_KEY)).attribution,{})});
 test('administrator secret bootstraps random keys without storing a plaintext password',async()=>{const {resolveEnv}=await import('../functions/_shared.js');const db=database();const env={DB:db,ADMIN_PASSWORD:'synthetic-setup-password-only'};const first=await resolveEnv(env);const second=await resolveEnv(env);assert.equal(first.DATA_KEY.length,64);assert.equal(first.DATA_KEY,second.DATA_KEY);assert(!db.sql.prepare('SELECT payload FROM app_config').get().payload.includes(env.ADMIN_PASSWORD));assert.notEqual(first.DATA_KEY,env.ADMIN_PASSWORD)});
 test('scheduled cleanup removes expired rows and preserves active customer records',async()=>{const {onRequestPost:purge}=await import('../functions/api/maintenance.js');const env=await setup();for(const [id,expiry]of [['expired',Date.now()-1000],['active',Date.now()+86400000]])env.DB.sql.prepare('INSERT INTO leads(id,dedupe_key,payload,request_kind,inquiry,created_at,expires_at) VALUES(?,?,?,?,?,?,?)').run(id,id,'synthetic encrypted payload','visit','sale',Date.now(),expiry);const r=await purge({request:new Request('https://example.pages.dev/api/maintenance',{method:'POST'}),env});assert.equal(r.status,200);assert.equal(env.DB.sql.prepare('SELECT count(*) n FROM leads').get().n,1);assert.equal(env.DB.sql.prepare('SELECT id FROM leads').get().id,'active')});
+
+test('enabled sheet integration queues atomically, retries an ambiguous acknowledgement, and never queues duplicate leads',async()=>{
+ const {drainOutbox}=await import('../functions/_delivery-outbox.js');
+ const env=await setup();Object.assign(env,{SHEETS_ENABLED:'true',SHEETS_WEBHOOK_URL:'https://script.google.com/macros/s/synthetic/exec',SHEETS_WEBHOOK_SECRET:'synthetic-integration-secret-for-tests-only'});
+ assert.equal((await submit({request:req('/api/leads',payload),env})).status,201);
+ await submit({request:req('/api/leads',payload),env});
+ assert.equal(env.DB.sql.prepare('SELECT count(*) n FROM delivery_outbox').get().n,1);
+ const id=env.DB.sql.prepare('SELECT lead_id FROM delivery_outbox').get().lead_id;
+ await drainOutbox(env,async()=>{throw Error('lost acknowledgement')});
+ assert.equal(env.DB.sql.prepare('SELECT state FROM delivery_outbox').get().state,'retry');
+ env.DB.sql.prepare('UPDATE delivery_outbox SET next_attempt=0').run();
+ let transmitted;
+ await drainOutbox(env,async(_url,options)=>{transmitted=JSON.parse(JSON.parse(options.body).data);return new Response(JSON.stringify({saved:true,id,notification:'발송접수'}))});
+ assert.equal(transmitted.phone,payload.phone);assert.equal(transmitted.id,id);
+ assert.equal(env.DB.sql.prepare('SELECT state FROM delivery_outbox').get().state,'saved');
+ assert.equal(env.DB.sql.prepare('SELECT notification FROM delivery_outbox').get().notification,'발송접수');
+ assert.equal((await drainOutbox(env,()=>{throw Error('must not resend')})).processed,0);
+});
+test('unauthenticated requests cannot dispatch messages or retry customer delivery',async()=>{
+ const {onRequestPost:dispatch}=await import('../functions/api/integrations/dispatch.js');
+ const {onRequestPost:retry}=await import('../functions/api/admin/delivery.js');
+ const env=await setup();
+ assert.equal((await dispatch({request:req('/api/integrations/dispatch',{}),env})).status,403);
+ assert.equal((await retry({request:req('/api/admin/delivery',{}),env})).status,403);
+});

@@ -13,6 +13,7 @@ function initializeBukcheongna(){
  sheet.getRange(1,1,1,HEADERS_.length).setValues([HEADERS_]);sheet.getRange('F2:F1000').setNumberFormat('@');
  var exists=ScriptApp.getProjectTriggers().some(function(t){return t.getHandlerFunction()==='purgeExpired'});
  if(!exists)ScriptApp.newTrigger('purgeExpired').timeBased().everyDays(1).atHour(3).inTimezone('Asia/Seoul').create();
+ if(!ScriptApp.getProjectTriggers().some(function(t){return t.getHandlerFunction()==='retryPending'}))ScriptApp.newTrigger('retryPending').timeBased().everyMinutes(5).create();
  return '북청라 초기 설정 완료. 알림 발송은 아직 비활성화 상태입니다.';
 }
 function json_(value){return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON)}
@@ -47,11 +48,12 @@ function sendAdmin_(p,lead,sheet,rowIndex){
  if(required.some(function(k){return !p[k]})||!/^01[016789]\d{7,8}$/.test(p.ALERT_PHONE)){
   sheet.getRange(rowIndex,10).setValue('설정필요');return '설정필요';
  }
- var available={'#{현장명}':'북청라 푸르지오 트레시엘','#{고객명}':lead.name,'#{연락처}':lead.phone,'#{유입구분}':'홈페이지','#{관심내용}':(lead.inquiry==='sale'?'분양':'전세')+' / '+(lead.requestKind==='visit'?'방문예약':'관심등록'),'#{상담시간}':'담당자 확인 후 안내'},variables={};
- var selected;try{selected=JSON.parse(p.ADMIN_TEMPLATE_VARIABLES)}catch{return '설정필요'}
- if(!Array.isArray(selected)||selected.length===0||selected.some(function(k){return !Object.prototype.hasOwnProperty.call(available,k)}))return '설정필요';
+ var notifyName=p.MASK_CUSTOMER==='true'?lead.name.charAt(0)+'**':lead.name,notifyPhone=p.MASK_CUSTOMER==='true'?lead.phone.slice(0,3)+'-****-'+lead.phone.slice(-4):lead.phone;
+ var available={'#{현장명}':'북청라 푸르지오 트레시엘','#{고객명}':notifyName,'#{연락처}':notifyPhone,'#{유입구분}':'홈페이지','#{관심내용}':(lead.inquiry==='sale'?'분양':'전세')+' / '+(lead.requestKind==='visit'?'방문예약':'관심등록'),'#{상담시간}':'담당자 확인 후 안내'},variables={};
+ var selected;try{selected=JSON.parse(p.ADMIN_TEMPLATE_VARIABLES)}catch{sheet.getRange(rowIndex,10).setValue('설정필요');return '설정필요'}
+ if(!Array.isArray(selected)||selected.length===0||selected.some(function(k){return !Object.prototype.hasOwnProperty.call(available,k)})){sheet.getRange(rowIndex,10).setValue('설정필요');return '설정필요'}
  selected.forEach(function(k){variables[k]=available[k]});
- var service=getSolapiService_();if(!service.hasAccess()){sheet.getRange(rowIndex,10).setValue('재승인필요');return '재승인필요'}
+ var service;try{service=getSolapiService_();if(!service.hasAccess())throw Error('REAUTHORIZE')}catch{sheet.getRange(rowIndex,10).setValue('재승인필요');return '재승인필요'}
  // API acceptance is not a delivery receipt. Never automatically resend ambiguous requests.
  sheet.getRange(rowIndex,10).setValue('요청중');SpreadsheetApp.flush();
  try{
@@ -67,6 +69,12 @@ function getSolapiService_(){
  return OAuth2.createService('bukcheongna-solapi').setAuthorizationBaseUrl('https://api.solapi.com/oauth2/v1/authorize').setTokenUrl('https://api.solapi.com/oauth2/v1/access_token').setClientId(clientId).setTokenPayloadHandler(function(payload){delete payload.client_secret;return payload}).generateCodeVerifier().setScope('personal').setCallbackFunction('authCallback').setPropertyStore(PropertiesService.getUserProperties()).setLock(LockService.getUserLock());
 }
 function authCallback(request){var ok=getSolapiService_().handleCallback(request);return HtmlService.createHtmlOutput(ok?'북청라 솔라피 연동 승인을 완료했습니다. 이 창을 닫아 주세요.':'승인을 완료하지 못했습니다.')}
+function retryPending(){
+ var p=props_();if(!p.WEBHOOK_SECRET)return;
+ var timestamp=String(Date.now());
+ var response=UrlFetchApp.fetch('https://bukcheongna-prugio.pages.dev/api/integrations/dispatch',{method:'post',headers:{'X-Dispatch-Time':timestamp,'X-Dispatch-Signature':signature_(timestamp+'.dispatch',p.WEBHOOK_SECRET)},muteHttpExceptions:true});
+ if(response.getResponseCode()>=400)throw Error('DISPATCH_FAILED_'+response.getResponseCode());
+}
 function purgeExpired(){
  var lock=LockService.getScriptLock();lock.waitLock(25000);
  try{var sheet=sheet_(props_()),last=sheet.getLastRow();if(last<2)return;var expiry=sheet.getRange(2,3,last-1,1).getDisplayValues();for(var i=expiry.length-1;i>=0;i--){var time=Date.parse(expiry[i][0]);if(Number.isFinite(time)&&time<=Date.now())sheet.deleteRow(i+2)}}finally{lock.releaseLock()}
