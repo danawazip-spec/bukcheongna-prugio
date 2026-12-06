@@ -1,6 +1,6 @@
 // Install only in a NEW, private Bukcheongna Apps Script project.
 // All credentials belong in Script Properties, never in this source.
-var HEADERS_=['접수ID','접수일시','파기예정','현장명','고객명','연락처','문의유형','신청목적','유입정보','관리자알림상태','발송그룹ID','처리시각'];
+var HEADERS_=['접수ID','접수일시','파기예정','현장명','고객명','연락처','문의유형','신청목적','유입정보','관리자알림상태','발송그룹ID','처리시각','유입플랫폼','최초유입경로','신청유입경로','광고캠페인','광고그룹','광고소재','광고키워드'];
 function initializeBukcheongna(){
  var properties=PropertiesService.getScriptProperties();
  if(!properties.getProperty('SPREADSHEET_ID'))throw Error('SPREADSHEET_ID_REQUIRED');
@@ -36,6 +36,8 @@ function doPost(e){
   var sheet=sheet_(p),rows=sheet.getLastRow(),existing=rows>1?sheet.getRange(2,1,rows-1,1).createTextFinder(lead.id).matchEntireCell(true).findNext():null;
   if(existing)return json_({saved:true,id:lead.id,duplicate:true,notification:sheet.getRange(existing.getRow(),10).getDisplayValue()});
   var row=[lead.id,new Date(lead.createdAt).toISOString(),new Date(lead.expiresAt).toISOString(),'북청라 푸르지오 트레시엘',safe_(lead.name),lead.phone.replace(/^(01[016789])(\d{3,4})(\d{4})$/,'$1-$2-$3'),lead.inquiry==='sale'?'분양':'전세',lead.requestKind==='visit'?'방문예약':'관심등록',safe_(JSON.stringify(lead.attribution||{})),'미요청','',''];
+  var a=lead.attribution||{},current=a.current||{},parameters=current.params||a;
+  row.push(safe_(current.platform||a.platform||'출처 미확인'),safe_(a.first?JSON.stringify(a.first):''),safe_(a.current?JSON.stringify(a.current):''),safe_(parameters.utm_campaign||parameters.n_campaign||''),safe_(parameters.utm_adgroup||parameters.n_ad_group||''),safe_(parameters.utm_content||parameters.n_ad||''),safe_(parameters.n_keyword||parameters.utm_term||''));
   sheet.appendRow(row);SpreadsheetApp.flush();var rowIndex=sheet.getLastRow();
   if(p.ADMIN_ALERT_ENABLED!=='true')return json_({saved:true,id:lead.id,notification:'미요청'});
   var result=sendAdmin_(p,lead,sheet,rowIndex);
@@ -86,3 +88,5 @@ function purgeExpired(){
 function verifySigning(){console.log(signature_('북청라.test','synthetic-signing-test')==='FZuqJnUhU2v6iT8FQtXHRRpGcNfw9iIvmv048DbAxzk'?'SIGNING_OK':'SIGNING_MISMATCH')}
 
 function checkSolapiAuth(){var s=getSolapiService_(),ok=s.hasAccess(),err=String(s.getLastError());console.log(JSON.stringify({authorized:ok,error:err.replace(/[A-Za-z0-9_-]{24,}/g,'[redacted]')}))}
+
+function updateAttributionHeaders(){var sheet=sheet_(props_());sheet.getRange(1,1,1,HEADERS_.length).setValues([HEADERS_]);console.log('유입정보 열 7개 추가 완료. 기존 고객 행은 변경하지 않았습니다.')}
