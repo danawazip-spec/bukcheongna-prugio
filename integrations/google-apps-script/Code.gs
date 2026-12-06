@@ -67,8 +67,9 @@ function sendAdmin_(p,lead,sheet,rowIndex){
 }
 function authorizeSolapi(){var service=getSolapiService_();if(service.hasAccess()){console.log('솔라피 승인 완료');return}console.log(service.getAuthorizationUrl())}
 function getSolapiService_(){
+ // OAuth2 v43 validates a nonempty secret locally on refresh. This placeholder is removed before transmission.
  var clientId=props_().SOLAPI_OAUTH_CLIENT_ID;if(!clientId)throw Error('OAUTH_CLIENT_ID_REQUIRED');
- return OAuth2.createService('bukcheongna-solapi').setAuthorizationBaseUrl('https://api.solapi.com/oauth2/v1/authorize').setTokenUrl('https://api.solapi.com/oauth2/v1/access_token').setClientId(clientId).setTokenPayloadHandler(function(payload){delete payload.client_secret;return payload}).generateCodeVerifier().setScope('personal').setCallbackFunction('authCallback').setPropertyStore(PropertiesService.getUserProperties()).setLock(LockService.getUserLock());
+ return OAuth2.createService('bukcheongna-solapi').setAuthorizationBaseUrl('https://api.solapi.com/oauth2/v1/authorize').setTokenUrl('https://api.solapi.com/oauth2/v1/access_token').setClientId(clientId).setClientSecret('public-client-placeholder').setTokenPayloadHandler(function(payload){delete payload.client_secret;return payload}).generateCodeVerifier().setScope('personal').setCallbackFunction('authCallback').setPropertyStore(PropertiesService.getUserProperties()).setLock(LockService.getUserLock());
 }
 function authCallback(request){var ok=getSolapiService_().handleCallback(request);return HtmlService.createHtmlOutput(ok?'북청라 솔라피 연동 승인을 완료했습니다. 이 창을 닫아 주세요.':'승인을 완료하지 못했습니다.')}
 function retryPending(){
@@ -83,3 +84,5 @@ function purgeExpired(){
 }
 
 function verifySigning(){console.log(signature_('북청라.test','synthetic-signing-test')==='FZuqJnUhU2v6iT8FQtXHRRpGcNfw9iIvmv048DbAxzk'?'SIGNING_OK':'SIGNING_MISMATCH')}
+
+function checkSolapiAuth(){var s=getSolapiService_(),ok=s.hasAccess(),err=String(s.getLastError());console.log(JSON.stringify({authorized:ok,error:err.replace(/[A-Za-z0-9_-]{24,}/g,'[redacted]')}))}
