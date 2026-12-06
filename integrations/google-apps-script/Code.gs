@@ -1,0 +1,54 @@
+// Install only in a NEW, private Bukcheongna Apps Script project.
+// All credentials belong in Script Properties, never in this source.
+var HEADERS_=['접수ID','접수일시','파기예정','현장명','고객명','연락처','문의유형','신청목적','유입정보','관리자알림상태','발송그룹ID','처리시각'];
+function json_(value){return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON)}
+function props_(){return PropertiesService.getScriptProperties().getProperties()}
+function safe_(value){var text=String(value==null?'':value);return /^[=+\-@\t\r]/.test(text)?"'"+text:text}
+function equal_(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;var n=0;for(var i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0}
+function signature_(message,secret){return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(message,secret)).replace(/=+$/,'')}
+function sheet_(p){var book=SpreadsheetApp.openById(p.SPREADSHEET_ID),sheet=book.getSheetByName('북청라_신청');if(!sheet)throw Error('SHEET_NOT_CONFIGURED');return sheet}
+function doGet(){return json_({service:'bukcheongna-intake',accepts:'POST'})}
+function doPost(e){
+ var p=props_(),lock=LockService.getScriptLock();
+ try{
+  if(!p.WEBHOOK_SECRET||p.WEBHOOK_SECRET.length<32||!p.SPREADSHEET_ID)return json_({saved:false,code:'NOT_CONFIGURED'});
+  var raw=e&&e.postData&&e.postData.contents;if(!raw||raw.length>16000)return json_({saved:false,code:'INVALID_REQUEST'});
+  var envelope=JSON.parse(raw);
+  if(!Number.isFinite(envelope.timestamp)||Math.abs(Date.now()-envelope.timestamp)>300000||typeof envelope.data!=='string'||!equal_(envelope.signature,signature_(envelope.timestamp+'.'+envelope.data,p.WEBHOOK_SECRET)))return json_({saved:false,code:'UNAUTHORIZED'});
+  var lead=JSON.parse(envelope.data);
+  if(lead.project!=='bukcheongna-prugio'||!/^[-a-zA-Z0-9]{16,80}$/.test(lead.id||'')||!/^01[016789]\d{7,8}$/.test(lead.phone||'')||typeof lead.name!=='string'||lead.name.length<1||lead.name.length>30||!['sale','lease'].includes(lead.inquiry)||!['visit','interest'].includes(lead.requestKind)||!Number.isFinite(lead.createdAt)||!Number.isFinite(lead.expiresAt)||lead.expiresAt<=Date.now()||lead.expiresAt>lead.createdAt+90*86400000)return json_({saved:false,code:'INVALID_LEAD'});
+  lock.waitLock(25000);
+  var sheet=sheet_(p),rows=sheet.getLastRow(),existing=rows>1?sheet.getRange(2,1,rows-1,1).createTextFinder(lead.id).matchEntireCell(true).findNext():null;
+  if(existing)return json_({saved:true,id:lead.id,duplicate:true,notification:sheet.getRange(existing.getRow(),10).getDisplayValue()});
+  var row=[lead.id,new Date(lead.createdAt).toISOString(),new Date(lead.expiresAt).toISOString(),'북청라 푸르지오 트레시엘',safe_(lead.name),safe_(lead.phone),lead.inquiry==='sale'?'분양':'전세',lead.requestKind==='visit'?'방문예약':'관심등록',safe_(JSON.stringify(lead.attribution||{})),'미요청','',''];
+  sheet.appendRow(row);SpreadsheetApp.flush();var rowIndex=sheet.getLastRow();
+  if(p.ADMIN_ALERT_ENABLED!=='true')return json_({saved:true,id:lead.id,notification:'미요청'});
+  var result=sendAdmin_(p,lead,sheet,rowIndex);
+  return json_({saved:true,id:lead.id,notification:result});
+ }catch{return json_({saved:false,code:'PROCESSING_UNCONFIRMED'})}
+ finally{if(lock.hasLock())lock.releaseLock()}
+}
+function sendAdmin_(p,lead,sheet,rowIndex){
+ var required=['SOLAPI_API_KEY','SOLAPI_API_SECRET','SOLAPI_KAKAO_PFID','SOLAPI_ADMIN_TEMPLATE_ID','ALERT_PHONE','ADMIN_TEMPLATE_VARIABLES'];
+ if(required.some(function(k){return !p[k]})||!/^01[016789]\d{7,8}$/.test(p.ALERT_PHONE)){
+  sheet.getRange(rowIndex,10).setValue('설정필요');return '설정필요';
+ }
+ var available={'#{현장명}':'북청라 푸르지오 트레시엘','#{고객명}':lead.name,'#{연락처}':lead.phone,'#{유입구분}':'홈페이지','#{관심내용}':(lead.inquiry==='sale'?'분양':'전세')+' / '+(lead.requestKind==='visit'?'방문예약':'관심등록'),'#{상담시간}':'담당자 확인 후 안내'},variables={};
+ var selected;try{selected=JSON.parse(p.ADMIN_TEMPLATE_VARIABLES)}catch{return '설정필요'}
+ if(!Array.isArray(selected)||selected.length===0||selected.some(function(k){return !Object.prototype.hasOwnProperty.call(available,k)}))return '설정필요';
+ selected.forEach(function(k){variables[k]=available[k]});
+ var now=new Date().toISOString(),salt=Utilities.getUuid().replace(/-/g,'');
+ var signature=Utilities.computeHmacSha256Signature(now+salt,p.SOLAPI_API_SECRET).map(function(b){return ('0'+(b&255).toString(16)).slice(-2)}).join('');
+ // API acceptance is not a delivery receipt. Never automatically resend ambiguous requests.
+ sheet.getRange(rowIndex,10).setValue('요청중');SpreadsheetApp.flush();
+ try{
+  var response=UrlFetchApp.fetch('https://api.solapi.com/messages/v4/send-many/detail',{method:'post',contentType:'application/json',headers:{Authorization:'HMAC-SHA256 apiKey='+p.SOLAPI_API_KEY+', date='+now+', salt='+salt+', signature='+signature},payload:JSON.stringify({messages:[{to:p.ALERT_PHONE,kakaoOptions:{pfId:p.SOLAPI_KAKAO_PFID,templateId:p.SOLAPI_ADMIN_TEMPLATE_ID,variables:variables,disableSms:true},customFields:{leadId:lead.id}}],allowDuplicates:false}),muteHttpExceptions:true});
+  var status=response.getResponseCode(),body=JSON.parse(response.getContentText()),groupId=body.groupInfo&&body.groupInfo.groupId;
+  var state=status>=200&&status<300&&groupId&&!(body.failedMessageList&&body.failedMessageList.length)?'발송접수':'발송실패';
+  sheet.getRange(rowIndex,10,1,3).setValues([[state,groupId||'',new Date().toISOString()]]);return state;
+ }catch{sheet.getRange(rowIndex,10).setValue('결과확인필요');return '결과확인필요'}
+}
+function purgeExpired(){
+ var lock=LockService.getScriptLock();lock.waitLock(25000);
+ try{var sheet=sheet_(props_()),last=sheet.getLastRow();if(last<2)return;var expiry=sheet.getRange(2,3,last-1,1).getDisplayValues();for(var i=expiry.length-1;i>=0;i--){var time=Date.parse(expiry[i][0]);if(Number.isFinite(time)&&time<=Date.now())sheet.deleteRow(i+2)}}finally{lock.releaseLock()}
+}
