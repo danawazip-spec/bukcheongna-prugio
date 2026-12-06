@@ -10,7 +10,7 @@ export async function deliverToSheet(env,leadRecord,fetcher=fetch){
  try{
   const response=await fetcher(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({timestamp,data,signature}),signal:AbortSignal.timeout(20000)});
   const result=await response.json();
-  if(!response.ok||result.saved!==true||result.id!==leadRecord.id)return {state:'unconfirmed'};
+  if(!response.ok||result.saved!==true||result.id!==leadRecord.id)return {state:'unconfirmed',notification:['NOT_CONFIGURED','INVALID_REQUEST','UNAUTHORIZED','INVALID_LEAD','PROCESSING_UNCONFIRMED'].includes(result.code)?result.code:'unconfirmed'};
   return {state:'saved',notification:result.notification||'not_requested'};
  }catch{return {state:'unconfirmed'}}
 }
