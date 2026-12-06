@@ -1,6 +1,20 @@
 // Install only in a NEW, private Bukcheongna Apps Script project.
 // All credentials belong in Script Properties, never in this source.
 var HEADERS_=['접수ID','접수일시','파기예정','현장명','고객명','연락처','문의유형','신청목적','유입정보','관리자알림상태','발송그룹ID','처리시각'];
+function initializeBukcheongna(){
+ var properties=PropertiesService.getScriptProperties();
+ if(!properties.getProperty('SPREADSHEET_ID'))throw Error('SPREADSHEET_ID_REQUIRED');
+ properties.setProperties({ADMIN_TEMPLATE_VARIABLES:JSON.stringify(['#{현장명}','#{유입구분}','#{고객명}','#{연락처}','#{관심내용}','#{상담시간}'])});
+ if(!properties.getProperty('WEBHOOK_SECRET'))properties.setProperty('WEBHOOK_SECRET',Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''));
+ if(!properties.getProperty('ADMIN_ALERT_ENABLED'))properties.setProperty('ADMIN_ALERT_ENABLED','false');
+ var book=SpreadsheetApp.openById(properties.getProperty('SPREADSHEET_ID'));
+ book.setSpreadsheetTimeZone('Asia/Seoul');
+ var sheet=book.getSheetByName('북청라_신청');if(!sheet)throw Error('SHEET_NOT_CONFIGURED');
+ sheet.getRange(1,1,1,HEADERS_.length).setValues([HEADERS_]);sheet.getRange('F2:F1000').setNumberFormat('@');
+ var exists=ScriptApp.getProjectTriggers().some(function(t){return t.getHandlerFunction()==='purgeExpired'});
+ if(!exists)ScriptApp.newTrigger('purgeExpired').timeBased().everyDays(1).atHour(3).inTimezone('Asia/Seoul').create();
+ return '북청라 초기 설정 완료. 알림 발송은 아직 비활성화 상태입니다.';
+}
 function json_(value){return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON)}
 function props_(){return PropertiesService.getScriptProperties().getProperties()}
 function safe_(value){var text=String(value==null?'':value);return /^[=+\-@\t\r]/.test(text)?"'"+text:text}
