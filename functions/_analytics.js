@@ -1,3 +1,4 @@
+import {conversionEvents,isMilestone} from '../public/conversion-events.js';
 import {hmac,authenticated} from './_shared.js';
 import {classify,sourceRecord,leadSource,PLATFORMS} from '../public/attribution.js';
 export {PLATFORMS,leadSource};
@@ -23,7 +24,22 @@ export async function trackPage(request,env,data){await ensureAnalytics(env.DB);
  fact(env.DB,'visit.'+sid,'visit',existing?.created_at||now,platform,device,isNew),fact(env.DB,'unique.'+await hmac(kstDay(now)+'.'+vid,env.HMAC_KEY),'unique',now,platform,device),...(data.event==='pageview'?[fact(env.DB,pageId,'pageview',now,platform,device)]:[])
 ]);const expiry=now+1800000,token=sid+'.'+expiry+'.'+await hmac(sid+'.'+expiry,env.SESSION_KEY);return {recorded:true,sessionId,token,expiresAt:expiry}}
 export async function sessionFromToken(env,token){if(typeof token!=='string'||token.length>200)return null;const [sid,expiry,sig]=token.split('.');if(!sid||Number(expiry)<Date.now()||sig!==await hmac(sid+'.'+expiry,env.SESSION_KEY))return null;return env.DB.prepare('SELECT * FROM analytics_sessions WHERE id=?').bind(sid).first()}
-export async function trackClick(env,data){await ensureAnalytics(env.DB);if(!['phone_click','reserve_click'].includes(data.event)||!validId(data.eventId))return {invalid:true};const session=await sessionFromToken(env,data.token);if(!session)return {invalid:true};const now=Date.now();await env.DB.batch([fact(env.DB,await hmac('click.'+data.eventId,env.HMAC_KEY),data.event,now,session.platform,session.device),env.DB.prepare('UPDATE analytics_sessions SET last_at=? WHERE id=?').bind(now,session.id)]);return {recorded:true}}
+export async function trackClick(env,data){
+  const {event,eventId}=data;
+  if(!(['phone_click','reserve_click'].includes(event)||Object.hasOwn(conversionEvents,event))||!validId(eventId))return {invalid:true};
+  await ensureAnalytics(env.DB);
+  const session=await sessionFromToken(env,data.token);
+  if(!session)return {invalid:true};
+  const now=Date.now();
+  // Use one fact per session and milestone per Korean calendar day.
+  const key=isMilestone(event)?[session.id,kstDay(now),event].join('.'):'click.'+eventId;
+  const id=await hmac(key,env.HMAC_KEY);
+  await env.DB.batch([
+    fact(env.DB,id,event,now,session.platform,session.device),
+    env.DB.prepare('UPDATE analytics_sessions SET last_at=? WHERE id=?').bind(now,session.id),
+  ]);
+  return {recorded:true};
+}
 export async function conversion(env,eventId,lead,now){await ensureAnalytics(env.DB);const platform=leadSource(lead.attribution),device=lead.analyticsDevice||'unknown';if(lead.analyticsExcluded){await fact(env.DB,eventId,'excluded',now,platform,device).run();return}await env.DB.batch([fact(env.DB,eventId,lead.requestKind==='visit'?'visit_saved':'interest_saved',now,platform,device),fact(env.DB,eventId+'.inquiry',lead.inquiry==='sale'?'inquiry_sale':'inquiry_lease',now,platform,device)])}
 export async function archiveAnalytics(db){await ensureAnalytics(db);const cutoff=Date.now()-90*86400000;await db.batch([db.prepare('INSERT INTO analytics_totals(day,hour,platform,device,event,is_new,n) SELECT day,hour,platform,device,event,is_new,count(*) FROM analytics_facts WHERE created_at<? GROUP BY day,hour,platform,device,event,is_new ON CONFLICT(day,hour,platform,device,event,is_new) DO UPDATE SET n=n+excluded.n').bind(cutoff),db.prepare('DELETE FROM analytics_facts WHERE created_at<?').bind(cutoff),db.prepare('DELETE FROM analytics_sessions WHERE last_at<?').bind(cutoff),db.prepare('DELETE FROM analytics_presence WHERE last_at<?').bind(cutoff),db.prepare('DELETE FROM analytics_visitors WHERE last_at<?').bind(cutoff)])}
 export async function reconcileConversions(env,decrypt){await ensureAnalytics(env.DB);const started=Number((await env.DB.prepare("SELECT value FROM analytics_meta WHERE id='started_at'").first()).value);const {results}=await env.DB.prepare("SELECT e.id,e.created_at,l.payload FROM events e JOIN leads l ON l.id=e.lead_id WHERE e.event IN ('interest_saved','visit_saved') AND e.created_at>=? AND NOT EXISTS(SELECT 1 FROM analytics_facts f WHERE f.id=e.id) ORDER BY e.created_at LIMIT 100").bind(Math.max(started,Date.now()-90*86400000)).all();for(const r of results)await conversion(env,r.id,await decrypt(r.payload,env.DATA_KEY),r.created_at)}

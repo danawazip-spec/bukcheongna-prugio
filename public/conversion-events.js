@@ -1,0 +1,20 @@
+export const conversionEvents = Object.freeze({
+  hero_cta: '메인 상담 클릭',
+  sale_cta: '특별분양 상담 클릭',
+  lease_cta: '전세 상담 클릭',
+  scroll_25: '스크롤 25%',
+  scroll_50: '스크롤 50%',
+  scroll_75: '스크롤 75%',
+  scroll_90: '스크롤 90%',
+  form_view_top: '상단 양식 노출',
+  form_view_bottom: '하단 양식 노출',
+  form_start_top: '상단 입력 시작',
+  form_start_bottom: '하단 입력 시작',
+  form_submit_top: '상단 신청 버튼',
+  form_submit_bottom: '하단 신청 버튼',
+  form_invalid_top: '상단 필수 입력·동의 오류',
+  form_invalid_bottom: '하단 필수 입력·동의 오류',
+  form_error_top: '상단 서버·연결 실패',
+  form_error_bottom: '하단 서버·연결 실패',
+});
+export const isMilestone = event => /^(scroll_|form_view_|form_start_)/.test(event);
