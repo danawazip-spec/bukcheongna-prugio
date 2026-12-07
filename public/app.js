@@ -2,12 +2,6 @@ import {attribution,tracking,track,beginAnalytics} from './analytics-client.js';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const form=$('#lead-form'),submit=$('#submit-lead'),status=$('#form-status');
 let config=null,lastFocus=null;
-const consentAll=$('#consent-all'),requiredConsents=[form.elements.consent,form.elements.transferConsent];
-function syncConsentAll(){const count=requiredConsents.filter(input=>input.checked).length;consentAll.checked=count===requiredConsents.length;consentAll.indeterminate=count>0&&count<requiredConsents.length}
-consentAll.addEventListener('change',()=>{requiredConsents.forEach(input=>{input.checked=consentAll.checked});syncConsentAll()});
-requiredConsents.forEach(input=>input.addEventListener('change',syncConsentAll));
-form.addEventListener('reset',()=>queueMicrotask(syncConsentAll));
-syncConsentAll();
 $('.menu-toggle').addEventListener('click',e=>{const open=e.currentTarget.getAttribute('aria-expanded')!=='true';e.currentTarget.setAttribute('aria-expanded',String(open));e.currentTarget.setAttribute('aria-label',open?'메뉴 닫기':'메뉴 열기');$('#navigation').classList.toggle('open',open)});
 $$('#navigation a').forEach(a=>a.addEventListener('click',()=>{$('#navigation').classList.remove('open');$('.menu-toggle').setAttribute('aria-expanded','false')}));
 function event(name){if(config?.eventsEnabled)track(name)}
